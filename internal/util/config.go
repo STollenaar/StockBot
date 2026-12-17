@@ -24,6 +24,14 @@ type Config struct {
 	TERMINAL_REGEX string
 
 	ADMIN_USER_ID string
+
+	// Read-only DuckDB server (quack). Off unless QUACK_LISTEN is set.
+	QUACK_LISTEN               string
+	QUACK_TOKEN                string
+	QUACK_TOKEN_PARAMETER      string // SSM parameter holding the token, when QUACK_TOKEN is unset
+	QUACK_DISABLE_SSL          bool
+	QUACK_ALLOW_WRITES         bool
+	DUCKDB_EXTENSION_DIRECTORY string
 }
 
 var (
@@ -48,6 +56,13 @@ func init() {
 		TERMINAL_REGEX:     os.Getenv("TERMINAL_REGEX"),
 		DUCKDB_PATH:        os.Getenv("DUCKDB_PATH"),
 		ADMIN_USER_ID:      os.Getenv("ADMIN_USER_ID"),
+
+		QUACK_LISTEN:               os.Getenv("QUACK_LISTEN"),
+		QUACK_TOKEN:                os.Getenv("QUACK_TOKEN"),
+		QUACK_TOKEN_PARAMETER:      os.Getenv("QUACK_TOKEN_PARAMETER"),
+		QUACK_DISABLE_SSL:          os.Getenv("QUACK_DISABLE_SSL") == "true",
+		QUACK_ALLOW_WRITES:         os.Getenv("QUACK_ALLOW_WRITES") == "true",
+		DUCKDB_EXTENSION_DIRECTORY: os.Getenv("DUCKDB_EXTENSION_DIRECTORY"),
 	}
 	if ConfigFile.TERMINAL_REGEX == "" {
 		ConfigFile.TERMINAL_REGEX = `(\.|,|:|;|\?|!)$`
@@ -98,6 +113,15 @@ func GetDiscordToken() string {
 		log.Fatal(err)
 	}
 	return out
+}
+
+// GetQuackToken returns the quack server's token: QUACK_TOKEN, or else the
+// SSM parameter QUACK_TOKEN_PARAMETER names. "" when neither gives one.
+func GetQuackToken() (string, error) {
+	if ConfigFile.QUACK_TOKEN != "" || ConfigFile.QUACK_TOKEN_PARAMETER == "" {
+		return ConfigFile.QUACK_TOKEN, nil
+	}
+	return getAWSParameter(ConfigFile.QUACK_TOKEN_PARAMETER)
 }
 
 func getAWSParameter(parameterName string) (string, error) {

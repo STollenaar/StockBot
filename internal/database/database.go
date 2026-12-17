@@ -13,27 +13,41 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/marcboeker/go-duckdb/v2" // DuckDB Go driver
+	_ "github.com/duckdb/duckdb-go/v2" // DuckDB 2.0 Go driver
 	"github.com/stollenaar/stockbot/internal/util"
 	"github.com/stollenaar/stockbot/internal/util/yfa"
 )
 
 var (
 	duckdbClient *sql.DB
+	dbPath       string // the database file
 
 	//go:embed changelog/*.sql
 	changeLogFiles embed.FS
 )
 
+// Exit flushes the WAL into the database file and closes it, so the next
+// start opens a clean file instead of replaying a WAL. Call it once, on the
+// way out.
 func Exit() {
-	duckdbClient.Close()
+	if duckdbClient == nil {
+		return
+	}
+	if _, err := duckdbClient.Exec("CHECKPOINT"); err != nil {
+		slog.Error("db: checkpoint on shutdown failed", slog.Any("err", err))
+	}
+	if err := duckdbClient.Close(); err != nil {
+		slog.Error("db: close on shutdown failed", slog.Any("err", err))
+	}
+	slog.Info("db: closed")
 }
 
 func init() {
 
 	var err error
 
-	duckdbClient, err = sql.Open("duckdb", fmt.Sprintf("%s/stockbot.db", util.ConfigFile.DUCKDB_PATH))
+	dbPath = fmt.Sprintf("%s/stockbot.db", util.ConfigFile.DUCKDB_PATH)
+	duckdbClient, err = sql.Open("duckdb", dbPath)
 
 	if err != nil {
 		log.Fatal(err)
@@ -59,6 +73,14 @@ func init() {
 	}
 
 	slog.Info("All migrations applied successfully.")
+
+	// Flush the WAL into the main file right away, so a pod killed before the
+	// next automatic checkpoint never leaves a WAL that an older DuckDB (1.4)
+	// image can't replay after a rollback.
+	if _, err := duckdbClient.Exec("CHECKPOINT"); err != nil {
+		slog.Error("db: checkpoint after migrations failed", slog.Any("err", err))
+	}
+	slog.Info("db: opened " + dbPath)
 }
 
 func runMigrations() error {

@@ -19,6 +19,7 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/snowflake/v2"
 	"github.com/stollenaar/stockbot/internal/commands"
+	"github.com/stollenaar/stockbot/internal/database"
 	"github.com/stollenaar/stockbot/internal/util"
 	"github.com/stollenaar/stockbot/internal/util/trackers"
 )
@@ -96,6 +97,11 @@ func main() {
 		return
 	}
 
+	// Read-only access to the live database for outside tools (DuckDB's
+	// quack protocol). Off unless QUACK_LISTEN is set.
+	startQuackServer()
+	defer database.Exit()
+
 	slog.Info("Adding commands...")
 	registeredCommands := make([]discord.ApplicationCommand, len(commands.ApplicationCommands))
 	if *GuildID != "" {
@@ -149,6 +155,26 @@ func main() {
 				}
 			}
 		}
+	}
+}
+
+func startQuackServer() {
+	if util.ConfigFile.QUACK_LISTEN == "" {
+		return
+	}
+	token, err := util.GetQuackToken()
+	if err != nil {
+		slog.Error("db: read-only quack server not started: token", slog.Any("err", err))
+		return
+	}
+	if err := database.StartQuackServer(database.QuackConfig{
+		Listen:       util.ConfigFile.QUACK_LISTEN,
+		Token:        token,
+		DisableSSL:   util.ConfigFile.QUACK_DISABLE_SSL,
+		ExtensionDir: util.ConfigFile.DUCKDB_EXTENSION_DIRECTORY,
+		AllowWrites:  util.ConfigFile.QUACK_ALLOW_WRITES,
+	}); err != nil {
+		slog.Error("db: read-only quack server not started", slog.Any("err", err))
 	}
 }
 

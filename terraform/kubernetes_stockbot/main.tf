@@ -61,9 +61,23 @@ resource "kubernetes_deployment_v1" "stockbot" {
             name  = "DUCKDB_PATH"
             value = "/duckdb"
           }
+          # Read-only DuckDB server (quack) for outside tools; reach it with
+          # `kubectl port-forward`. The token (16+ characters) is read from SSM.
+          env {
+            name  = "QUACK_LISTEN"
+            value = "quack:0.0.0.0:9494"
+          }
+          env {
+            name  = "QUACK_TOKEN_PARAMETER"
+            value = "/${local.name}/quack_token"
+          }
           port {
             container_port = 8080
             name           = "router"
+          }
+          port {
+            container_port = 9494
+            name           = "quack"
           }
           volume_mount {
             name       = data.terraform_remote_state.kubernetes.outputs.persistent_volume_claim.metadata.0.name

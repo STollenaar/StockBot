@@ -6,3 +6,6 @@ sentence_transformers/
 insert.py
 prepdta.py
 Makefile
+vendor/
+build/
+terraform/
